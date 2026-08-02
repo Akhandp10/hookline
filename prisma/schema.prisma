@@ -1,0 +1,102 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  passwordHash String
+  createdAt    DateTime   @default(now())
+  apiKeys      ApiKey[]
+  endpoints    Endpoint[]
+  events       Event[]
+}
+
+/// Keys are shown once on creation; only a SHA-256 hash is stored.
+model ApiKey {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  prefix     String
+  keyHash    String    @unique
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Endpoint {
+  id          String     @id @default(uuid())
+  userId      String
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  url         String
+  description String?
+  /// Secret used to sign payloads (HMAC-SHA256)
+  secret      String
+  /// Empty list = subscribe to all event types
+  eventTypes  String[]
+  active      Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  deliveries  Delivery[]
+
+  @@index([userId])
+}
+
+model Event {
+  id         String     @id @default(uuid())
+  userId     String
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       String
+  payload    Json
+  createdAt  DateTime   @default(now())
+  deliveries Delivery[]
+
+  @@index([userId, createdAt])
+}
+
+enum DeliveryStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+model Delivery {
+  id             String            @id @default(uuid())
+  eventId        String
+  event          Event             @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  endpointId     String
+  endpoint       Endpoint          @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  status         DeliveryStatus    @default(PENDING)
+  attemptCount   Int               @default(0)
+  nextAttemptAt  DateTime?
+  lastStatusCode Int?
+  lastError      String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  attempts       DeliveryAttempt[]
+
+  @@index([endpointId, status])
+  @@index([eventId])
+}
+
+model DeliveryAttempt {
+  id           String   @id @default(uuid())
+  deliveryId   String
+  delivery     Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  attempt      Int
+  statusCode   Int?
+  durationMs   Int
+  error        String?
+  responseBody String?
+  createdAt    DateTime @default(now())
+
+  @@index([deliveryId])
+}
