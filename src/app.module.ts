@@ -4,6 +4,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ApiKeysModule } from './api-keys/api-keys.module';
 import { AuthModule } from './auth/auth.module';
 import { validateEnv } from './config/env.validation';
+import { DeliveriesModule } from './deliveries/deliveries.module';
 import { EndpointsModule } from './endpoints/endpoints.module';
 import { EventsModule } from './events/events.module';
 import { HealthController } from './health.controller';
@@ -24,6 +25,7 @@ import { PrismaModule } from './prisma/prisma.module';
     ApiKeysModule,
     EndpointsModule,
     EventsModule,
+    DeliveriesModule,
   ],
   controllers: [HealthController],
 })
