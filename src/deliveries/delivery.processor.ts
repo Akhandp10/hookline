@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { isRetryable, retryDelayMs } from './backoff';
 import { DELIVERY_QUEUE, DeliveryJob } from './delivery.queue';
 import { SIGNATURE_HEADER, signPayload } from './signature';
+import { assertPublicUrl } from './ssrf-guard';
 
 const MAX_STORED_RESPONSE = 2048;
 
@@ -14,6 +15,7 @@ export class DeliveryProcessor extends WorkerHost {
   private readonly logger = new Logger(DeliveryProcessor.name);
   private readonly maxAttempts: number;
   private readonly timeoutMs: number;
+  private readonly allowPrivate: boolean;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -23,6 +25,7 @@ export class DeliveryProcessor extends WorkerHost {
     super();
     this.maxAttempts = config.get<number>('DELIVERY_MAX_ATTEMPTS', 6);
     this.timeoutMs = config.get<number>('DELIVERY_TIMEOUT_MS', 10_000);
+    this.allowPrivate = config.get<boolean>('ALLOW_PRIVATE_ENDPOINTS', false);
   }
 
   async process(job: Job<DeliveryJob>) {
@@ -99,6 +102,7 @@ export class DeliveryProcessor extends WorkerHost {
   private async send(url: string, body: string, headers: Record<string, string>) {
     const started = Date.now();
     try {
+      if (!this.allowPrivate) await assertPublicUrl(url);
       const res = await fetch(url, {
         method: 'POST',
         body,
@@ -114,7 +118,8 @@ export class DeliveryProcessor extends WorkerHost {
         responseBody: text.slice(0, MAX_STORED_RESPONSE),
       };
     } catch (err) {
-      const error = err instanceof Error && err.name === 'TimeoutError' ? `Timed out after ${this.timeoutMs}ms` : String((err as Error).cause ?? err);
+      const e = err as Error;
+      const error = e.name === 'TimeoutError' ? `Timed out after ${this.timeoutMs}ms` : String(e.cause ?? e.message);
       return { statusCode: null, durationMs: Date.now() - started, error, responseBody: null };
     }
   }
