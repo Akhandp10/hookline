@@ -51,14 +51,17 @@ model Endpoint {
 }
 
 model Event {
-  id         String     @id @default(uuid())
-  userId     String
-  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  type       String
-  payload    Json
-  createdAt  DateTime   @default(now())
-  deliveries Delivery[]
+  id             String     @id @default(uuid())
+  userId         String
+  user           User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type           String
+  payload        Json
+  /// Client-supplied key; repeated publishes with the same key return the original event
+  idempotencyKey String?
+  createdAt      DateTime   @default(now())
+  deliveries     Delivery[]
 
+  @@unique([userId, idempotencyKey])
   @@index([userId, createdAt])
 }
 

@@ -1,4 +1,19 @@
-import { Body, Controller, DefaultValuePipe, Get, HttpCode, Param, ParseIntPipe, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  DefaultValuePipe,
+  Get,
+  Headers,
+  Param,
+  ParseIntPipe,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiKeyOrJwtGuard } from '../api-keys/api-key-or-jwt.guard';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { CreateEventDto } from './event.dto';
@@ -10,13 +25,30 @@ export class EventsController {
   constructor(private readonly events: EventsService) {}
 
   @Post()
-  @HttpCode(202)
-  publish(@CurrentUser() user: AuthUser, @Body() dto: CreateEventDto) {
-    return this.events.publish(user.id, dto);
+  async publish(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CreateEventDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    if (
+      idempotencyKey !== undefined &&
+      (idempotencyKey.length < 1 || idempotencyKey.length > 255)
+    ) {
+      throw new BadRequestException('Idempotency-Key must be 1-255 characters');
+    }
+    const { event, replayed } = await this.events.publish(user.id, dto, idempotencyKey);
+    // 202 for a newly accepted event, 200 when returning a previously accepted one
+    res.status(replayed ? 200 : 202);
+    if (replayed) res.setHeader('Idempotent-Replayed', 'true');
+    return event;
   }
 
   @Get()
-  list(@CurrentUser() user: AuthUser, @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number) {
+  list(
+    @CurrentUser() user: AuthUser,
+    @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
+  ) {
     return this.events.list(user.id, limit);
   }
 

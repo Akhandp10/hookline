@@ -7,6 +7,10 @@ import { matchesEventType } from '../endpoints/event-matcher';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateEventDto } from './event.dto';
 
+const DELIVERY_SUMMARY = {
+  deliveries: { select: { id: true, endpointId: true, status: true } },
+} as const;
+
 @Injectable()
 export class EventsService {
   constructor(
@@ -14,7 +18,13 @@ export class EventsService {
     @InjectQueue(DELIVERY_QUEUE) private readonly queue: Queue<DeliveryJob>,
   ) {}
 
-  async publish(userId: string, dto: CreateEventDto) {
+  /** Returns `{ event, replayed }`; `replayed` is true when the idempotency key was seen before. */
+  async publish(userId: string, dto: CreateEventDto, idempotencyKey?: string) {
+    if (idempotencyKey) {
+      const existing = await this.findByIdempotencyKey(userId, idempotencyKey);
+      if (existing) return { event: existing, replayed: true };
+    }
+
     const endpoints = await this.prisma.endpoint.findMany({
       where: { userId, active: true },
       select: { id: true, eventTypes: true },
@@ -22,23 +32,55 @@ export class EventsService {
     const targets = endpoints.filter((e) => matchesEventType(e.eventTypes, dto.type));
 
     // Event and its deliveries are written atomically; enqueueing happens after commit
-    const event = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.event.create({
-        data: { userId, type: dto.type, payload: dto.payload as Prisma.InputJsonValue },
+    let event;
+    try {
+      event = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.event.create({
+          data: {
+            userId,
+            type: dto.type,
+            payload: dto.payload as Prisma.InputJsonValue,
+            idempotencyKey,
+          },
+        });
+        await tx.delivery.createMany({
+          data: targets.map((t) => ({ eventId: created.id, endpointId: t.id })),
+        });
+        return tx.event.findUniqueOrThrow({
+          where: { id: created.id },
+          include: DELIVERY_SUMMARY,
+        });
       });
-      await tx.delivery.createMany({
-        data: targets.map((t) => ({ eventId: created.id, endpointId: t.id })),
-      });
-      return tx.event.findUniqueOrThrow({
-        where: { id: created.id },
-        include: { deliveries: { select: { id: true, endpointId: true, status: true } } },
-      });
-    });
+    } catch (err) {
+      // Two concurrent requests with the same key: the loser returns the winner's event
+      if (
+        idempotencyKey &&
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        return {
+          event: (await this.findByIdempotencyKey(userId, idempotencyKey))!,
+          replayed: true,
+        };
+      }
+      throw err;
+    }
 
     await this.queue.addBulk(
-      event.deliveries.map((d) => ({ name: 'deliver', data: { deliveryId: d.id }, opts: { jobId: `${d.id}-1` } })),
+      event.deliveries.map((d) => ({
+        name: 'deliver',
+        data: { deliveryId: d.id },
+        opts: { jobId: `${d.id}-1` },
+      })),
     );
-    return event;
+    return { event, replayed: false };
+  }
+
+  private findByIdempotencyKey(userId: string, idempotencyKey: string) {
+    return this.prisma.event.findUnique({
+      where: { userId_idempotencyKey: { userId, idempotencyKey } },
+      include: DELIVERY_SUMMARY,
+    });
   }
 
   list(userId: string, limit = 50) {
