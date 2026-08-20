@@ -8,6 +8,7 @@ import { AuthModule } from './auth/auth.module';
 import { UserThrottlerGuard } from './common/user-throttler.guard';
 import { validateEnv } from './config/env.validation';
 import { DeliveriesModule } from './deliveries/deliveries.module';
+import { DELIVERY_QUEUE } from './deliveries/delivery.queue';
 import { EndpointsModule } from './endpoints/endpoints.module';
 import { EventsModule } from './events/events.module';
 import { HealthController } from './health.controller';
@@ -24,6 +25,7 @@ import { PrismaModule } from './prisma/prisma.module';
       }),
     }),
     // 300 requests/minute per credential (or IP for anonymous requests)
+    BullModule.registerQueue({ name: DELIVERY_QUEUE }),
     ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 300 }]),
     PrismaModule,
     AuthModule,
