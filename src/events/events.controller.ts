@@ -1,3 +1,4 @@
+import { ApiBearerAuth, ApiHeader, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import {
   BadRequestException,
   Body,
@@ -19,12 +20,20 @@ import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { CreateEventDto } from './event.dto';
 import { EventsService } from './events.service';
 
+@ApiTags('events')
+@ApiBearerAuth()
+@ApiSecurity('api-key')
 @Controller('events')
 @UseGuards(ApiKeyOrJwtGuard)
 export class EventsController {
   constructor(private readonly events: EventsService) {}
 
   @Post()
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description: 'Repeat requests with the same key return the original event',
+  })
   async publish(
     @CurrentUser() user: AuthUser,
     @Body() dto: CreateEventDto,

@@ -1,3 +1,4 @@
+import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import {
   Controller,
   DefaultValuePipe,
@@ -16,6 +17,9 @@ import { ApiKeyOrJwtGuard } from '../api-keys/api-key-or-jwt.guard';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { DeliveriesService } from './deliveries.service';
 
+@ApiTags('deliveries')
+@ApiBearerAuth()
+@ApiSecurity('api-key')
 @Controller()
 @UseGuards(ApiKeyOrJwtGuard)
 export class DeliveriesController {

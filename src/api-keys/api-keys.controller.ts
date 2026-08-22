@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { IsString, Length } from 'class-validator';
 import { JwtAuthGuard } from '../auth/auth.guard';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
@@ -11,6 +22,8 @@ class CreateApiKeyDto {
 }
 
 // Key management requires a logged-in user, not another API key
+@ApiTags('api-keys')
+@ApiBearerAuth()
 @Controller('api-keys')
 @UseGuards(JwtAuthGuard)
 export class ApiKeysController {
