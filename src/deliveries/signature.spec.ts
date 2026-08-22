@@ -14,7 +14,9 @@ describe('webhook signatures', () => {
   });
 
   it('rejects the wrong secret', () => {
-    expect(verifySignature('whsec_other', body, signPayload(secret, body, ts), 300, ts)).toBe(false);
+    expect(verifySignature('whsec_other', body, signPayload(secret, body, ts), 300, ts)).toBe(
+      false,
+    );
   });
 
   it('rejects timestamps outside the tolerance window', () => {

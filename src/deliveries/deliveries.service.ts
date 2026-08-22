@@ -51,7 +51,9 @@ export class DeliveriesService {
   async replay(userId: string, id: string) {
     const delivery = await this.get(userId, id);
     if (delivery.status !== 'FAILED') {
-      throw new ConflictException(`Only failed deliveries can be replayed (current: ${delivery.status})`);
+      throw new ConflictException(
+        `Only failed deliveries can be replayed (current: ${delivery.status})`,
+      );
     }
     if (!delivery.endpoint.active) {
       throw new ConflictException('Endpoint is disabled; re-enable it before replaying');

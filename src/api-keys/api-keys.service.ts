@@ -19,7 +19,14 @@ export class ApiKeysService {
   list(userId: string) {
     return this.prisma.apiKey.findMany({
       where: { userId },
-      select: { id: true, name: true, prefix: true, lastUsedAt: true, revokedAt: true, createdAt: true },
+      select: {
+        id: true,
+        name: true,
+        prefix: true,
+        lastUsedAt: true,
+        revokedAt: true,
+        createdAt: true,
+      },
       orderBy: { createdAt: 'desc' },
     });
   }

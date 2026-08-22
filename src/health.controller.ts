@@ -6,7 +6,10 @@ import { DELIVERY_QUEUE } from './deliveries/delivery.queue';
 import { PrismaService } from './prisma/prisma.service';
 
 const withTimeout = <T>(p: Promise<T>, ms = 2000) =>
-  Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+  Promise.race([
+    p,
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms)),
+  ]);
 
 @SkipThrottle()
 @Controller('health')

@@ -1,4 +1,13 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString, IsUrl, Length, Matches } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsOptional,
+  IsString,
+  IsUrl,
+  Length,
+  Matches,
+} from 'class-validator';
 
 export class CreateEndpointDto {
   @IsUrl({ protocols: ['http', 'https'], require_protocol: true, require_tld: false })

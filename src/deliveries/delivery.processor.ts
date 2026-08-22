@@ -46,7 +46,12 @@ export class DeliveryProcessor extends WorkerHost {
     }
 
     const attempt = delivery.attemptCount + 1;
-    const body = JSON.stringify({ id: event.id, type: event.type, createdAt: event.createdAt, data: event.payload });
+    const body = JSON.stringify({
+      id: event.id,
+      type: event.type,
+      createdAt: event.createdAt,
+      data: event.payload,
+    });
     const result = await this.send(endpoint.url, body, {
       'content-type': 'application/json',
       'user-agent': 'Hookline/0.1',
@@ -56,7 +61,8 @@ export class DeliveryProcessor extends WorkerHost {
       'hookline-attempt': String(attempt),
     });
 
-    const succeeded = result.statusCode !== null && result.statusCode >= 200 && result.statusCode < 300;
+    const succeeded =
+      result.statusCode !== null && result.statusCode >= 200 && result.statusCode < 300;
     const willRetry = !succeeded && isRetryable(result.statusCode) && attempt < this.maxAttempts;
     const delay = willRetry ? retryDelayMs(attempt) : 0;
 
@@ -90,7 +96,11 @@ export class DeliveryProcessor extends WorkerHost {
     }
 
     if (willRetry) {
-      await this.queue.add('deliver', { deliveryId: delivery.id }, { delay, jobId: `${delivery.id}-${attempt + 1}` });
+      await this.queue.add(
+        'deliver',
+        { deliveryId: delivery.id },
+        { delay, jobId: `${delivery.id}-${attempt + 1}` },
+      );
     }
 
     this.logger.log(
@@ -119,7 +129,10 @@ export class DeliveryProcessor extends WorkerHost {
       };
     } catch (err) {
       const e = err as Error;
-      const error = e.name === 'TimeoutError' ? `Timed out after ${this.timeoutMs}ms` : String(e.cause ?? e.message);
+      const error =
+        e.name === 'TimeoutError'
+          ? `Timed out after ${this.timeoutMs}ms`
+          : String(e.cause ?? e.message);
       return { statusCode: null, durationMs: Date.now() - started, error, responseBody: null };
     }
   }

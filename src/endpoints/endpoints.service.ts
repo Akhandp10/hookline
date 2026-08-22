@@ -20,18 +20,31 @@ export class EndpointsService {
 
   create(userId: string, dto: CreateEndpointDto) {
     return this.prisma.endpoint.create({
-      data: { userId, url: dto.url, description: dto.description, eventTypes: dto.eventTypes ?? [], secret: newSecret() },
+      data: {
+        userId,
+        url: dto.url,
+        description: dto.description,
+        eventTypes: dto.eventTypes ?? [],
+        secret: newSecret(),
+      },
       // Secret is returned on creation so the subscriber can verify signatures
       select: { ...PUBLIC_FIELDS, secret: true },
     });
   }
 
   list(userId: string) {
-    return this.prisma.endpoint.findMany({ where: { userId }, select: PUBLIC_FIELDS, orderBy: { createdAt: 'desc' } });
+    return this.prisma.endpoint.findMany({
+      where: { userId },
+      select: PUBLIC_FIELDS,
+      orderBy: { createdAt: 'desc' },
+    });
   }
 
   async get(userId: string, id: string) {
-    const endpoint = await this.prisma.endpoint.findFirst({ where: { id, userId }, select: PUBLIC_FIELDS });
+    const endpoint = await this.prisma.endpoint.findFirst({
+      where: { id, userId },
+      select: PUBLIC_FIELDS,
+    });
     if (!endpoint) throw new NotFoundException('Endpoint not found');
     return endpoint;
   }
@@ -43,7 +56,11 @@ export class EndpointsService {
 
   async rotateSecret(userId: string, id: string) {
     await this.get(userId, id);
-    return this.prisma.endpoint.update({ where: { id }, data: { secret: newSecret() }, select: { id: true, secret: true } });
+    return this.prisma.endpoint.update({
+      where: { id },
+      data: { secret: newSecret() },
+      select: { id: true, secret: true },
+    });
   }
 
   async remove(userId: string, id: string) {

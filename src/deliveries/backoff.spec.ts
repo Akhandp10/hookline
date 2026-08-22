@@ -4,7 +4,9 @@ describe('retryDelayMs', () => {
   const noJitter = () => 0.5;
 
   it('doubles the delay on each attempt', () => {
-    expect([1, 2, 3, 4].map((a) => retryDelayMs(a, noJitter))).toEqual([10_000, 20_000, 40_000, 80_000]);
+    expect([1, 2, 3, 4].map((a) => retryDelayMs(a, noJitter))).toEqual([
+      10_000, 20_000, 40_000, 80_000,
+    ]);
   });
 
   it('caps the delay at one hour', () => {
