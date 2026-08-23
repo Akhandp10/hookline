@@ -24,4 +24,7 @@ async function bootstrap() {
   await app.listen(port);
   Logger.log(`Hookline listening on :${port}`, 'Bootstrap');
 }
-bootstrap();
+bootstrap().catch((err) => {
+  Logger.error(err, 'Bootstrap');
+  process.exit(1);
+});
