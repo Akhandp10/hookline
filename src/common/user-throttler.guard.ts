@@ -8,7 +8,10 @@ import { createHash } from 'crypto';
  */
 @Injectable()
 export class UserThrottlerGuard extends ThrottlerGuard {
-  protected async getTracker(req: { headers?: Record<string, unknown>; ip?: string }): Promise<string> {
+  protected async getTracker(req: {
+    headers?: Record<string, unknown>;
+    ip?: string;
+  }): Promise<string> {
     const credential = req.headers?.['x-api-key'] ?? req.headers?.authorization;
     if (typeof credential === 'string' && credential) {
       return `cred:${createHash('sha256').update(credential).digest('hex').slice(0, 32)}`;
