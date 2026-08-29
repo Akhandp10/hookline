@@ -17,7 +17,8 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:generate": "prisma generate",
-    "test:e2e": "jest --config test/jest-e2e.json --runInBand"
+    "test:e2e": "jest --config test/jest-e2e.json --runInBand",
+    "format:check": "prettier --check \"{src,test}/**/*.ts\""
   },
   "jest": {
     "moduleFileExtensions": [
@@ -70,5 +71,8 @@
     "ts-node": "^10.9.2",
     "typescript": "~5.8",
     "typescript-eslint": "^8.74.0"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }
