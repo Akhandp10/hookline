@@ -17,7 +17,6 @@ describe('Webhook delivery (e2e)', () => {
   const received: { headers: IncomingHttpHeaders; body: string }[] = [];
 
   beforeAll(async () => {
-    process.env.ALLOW_PRIVATE_ENDPOINTS = 'true';
     Logger.overrideLogger(['error']);
 
     receiver = createServer((req, res) => {
