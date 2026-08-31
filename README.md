@@ -1,12 +1,60 @@
-# Hookline
+<div align="center">
+
+# 🪝 Hookline
+
+### Reliable webhook delivery as a service — signed, retried, and fully observable.
+
+Publish an event once. Hookline fans it out to every subscriber with **HMAC-signed payloads**, **exponential-backoff retries**, **SSRF protection** and a **per-attempt delivery log** — so none of your services ever has to build a retry queue again.
 
 [![CI](https://github.com/Akhandp10/hookline/actions/workflows/ci.yml/badge.svg)](https://github.com/Akhandp10/hookline/actions/workflows/ci.yml)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![NestJS](https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Prisma-4169E1?logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-BullMQ-DC382D?logo=redis&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-A webhook delivery service. Your application publishes events to Hookline; Hookline fans them out to subscriber URLs with **HMAC-signed payloads**, **exponential-backoff retries**, and a **full per-attempt delivery log**, so you don't have to build retry queues and failure handling into every service that needs to notify someone.
+[Why](#-why-hookline) · [Features](#-features) · [Architecture](#-architecture) · [Quick start](#-quick-start) · [API](#-api-reference) · [Design decisions](#-design-decisions) · [Testing](#-testing)
 
-Built with NestJS, PostgreSQL (Prisma), Redis (BullMQ) and TypeScript.
+</div>
 
-## Architecture
+---
+
+## 💡 Why Hookline?
+
+Sending a webhook looks like one `fetch()` call. Sending it **reliably** is a whole system:
+
+| The hard part | What Hookline does |
+| --- | --- |
+| Subscriber is down for 10 minutes | Retries with exponential backoff + jitter (10s → 20s → 40s … capped at 1h) |
+| Receiver can't tell if a request is genuine | Every payload is HMAC-SHA256 signed with a per-endpoint secret and a timestamp |
+| Attacker replays an old request | Signed timestamp lets receivers reject anything older than 5 minutes |
+| Client retries `POST /events` after a timeout | `Idempotency-Key` guarantees one event, even under concurrent requests |
+| Someone registers `http://169.254.169.254/` | SSRF guard resolves DNS at send time and blocks private / internal ranges |
+| "Did customer X get the webhook?" | Every attempt logged: status code, latency, response body; replay with one call |
+| An endpoint is permanently gone | `410 Gone` automatically disables it |
+
+## ✨ Features
+
+**Delivery**
+- 🔁 **Smart retries** — retries on network errors, timeouts, `408`, `429` and `5xx`; other `4xx` are treated as permanent. Max attempts and timeout are configurable.
+- ✍️ **Signed payloads** — `Hookline-Signature: t=<unix>,v1=<hmac-sha256>` over `"<t>.<body>"`, with secret rotation per endpoint.
+- 🎯 **Event filtering** — endpoints subscribe to exact types (`order.created`), prefixes (`order.*`) or everything.
+- ♻️ **Idempotent publishing** — duplicate requests return the original event with `Idempotent-Replayed: true`.
+- ⚡ **Concurrent worker** — BullMQ worker processes 20 deliveries in parallel with deterministic job ids.
+
+**Security**
+- 🛡️ **SSRF protection** — refuses loopback, private, link-local (cloud metadata) and CGNAT addresses; redirects are not followed.
+- 🔑 **Two auth modes** — JWT for humans; SHA-256-hashed, revocable, prefix-identifiable API keys for servers.
+- 🚦 **Rate limiting** — per credential (falls back to IP), with stricter limits on login and register.
+
+**Observability & ops**
+- 📊 **Delivery insights** — cursor-paginated history, status filters, manual replay, per-endpoint success rate and **p50 / p95 latency**.
+- ❤️ **Health probes** — liveness at `/health`, readiness at `/health/ready` (Postgres, Redis and queue depth).
+- 📘 **OpenAPI docs** at `/docs` with both auth schemes wired in.
+- 🐳 **Production image** — multi-stage Docker build running as a non-root user.
+
+## 🏗 Architecture
 
 ```mermaid
 flowchart LR
@@ -20,26 +68,37 @@ flowchart LR
     W -- "delayed retry job" --> Q
 ```
 
-1. `POST /events` stores the event and creates one `Delivery` row per matching endpoint in a single transaction, then enqueues a job per delivery.
-2. The worker signs the payload, POSTs it with a timeout, and records a `DeliveryAttempt` (status code, latency, truncated response body).
-3. On a retryable failure it schedules a delayed job with backoff; after the final attempt the delivery is marked `FAILED` and can be replayed manually.
+### Life of a delivery
 
-## Features
+```mermaid
+sequenceDiagram
+    participant App as Your service
+    participant API as Hookline API
+    participant DB as PostgreSQL
+    participant Q as BullMQ
+    participant W as Worker
+    participant Sub as Subscriber
 
-- **Signed payloads**: `Hookline-Signature: t=<unix>,v1=<hmac-sha256>` over `"<t>.<body>"`, verified with a constant-time comparison; the timestamp lets receivers reject replays older than 5 minutes.
-- **Retries with backoff**: 10s → 20s → 40s … capped at 1h, with ±20% jitter. Retries on network errors, timeouts, 408, 429 and 5xx; other 4xx are treated as permanent.
-- **410 Gone auto-disable**: an endpoint that returns 410 is deactivated so you stop hammering it.
-- **Idempotent publishing**: send an `Idempotency-Key` header and repeated requests return the original event (200 + `Idempotent-Replayed: true`) instead of creating duplicates, including under concurrent requests.
-- **Event filtering**: endpoints subscribe to exact types (`order.created`), prefixes (`order.*`) or everything.
-- **SSRF protection**: the worker resolves the endpoint host at send time and refuses loopback, private, link-local (e.g. cloud metadata `169.254.169.254`) and CGNAT addresses.
-- **Delivery observability**: per-attempt logs, cursor-paginated delivery listing with status filter, manual replay, and per-endpoint success rate with p50/p95 latency.
-- **Auth**: JWT for users; hashed (SHA-256), revocable, prefix-identifiable API keys for servers.
-- **Rate limiting**: per-credential (falls back to IP), with stricter limits on login and register.
-- **Ops**: liveness (`/health`) and readiness (`/health/ready`: checks Postgres and Redis and reports queue depth), multi-stage Docker image running as non-root, OpenAPI docs at `/docs`.
+    App->>API: POST /events (Idempotency-Key)
+    API->>DB: insert event + 1 delivery per matching endpoint
+    API->>Q: enqueue deliver job(s)
+    API-->>App: 201 Created
+    Q->>W: deliver
+    W->>W: SSRF check + sign payload
+    W->>Sub: POST (Hookline-Signature)
+    alt 2xx
+        W->>DB: attempt log, status = SUCCEEDED
+    else retryable (timeout / 429 / 5xx)
+        W->>DB: attempt log, nextAttemptAt
+        W->>Q: delayed job (backoff + jitter)
+    else permanent failure or attempts exhausted
+        W->>DB: status = FAILED (replayable)
+    end
+```
 
-## Quick start
+## 🚀 Quick start
 
-Requirements: Node 20+ and Docker.
+Requirements: **Node 20+** and **Docker**.
 
 ```bash
 git clone https://github.com/Akhandp10/hookline.git && cd hookline
@@ -56,7 +115,7 @@ Or run the whole stack in containers:
 docker compose --profile app up --build
 ```
 
-### Try it
+### Send your first webhook in 60 seconds
 
 ```bash
 # 1. Create an account and an API key
@@ -76,9 +135,21 @@ curl -s localhost:3000/api/v1/events -H "x-api-key: $KEY" -H 'content-type: appl
   -d '{"type":"order.created","payload":{"orderId":42}}'
 ```
 
-## API
+The receiver prints `received order.created (…), attempt 1`. Stop it and publish again to watch the retries in the delivery log.
 
-All routes are under `/api/v1` and accept either `Authorization: Bearer <jwt>` or `X-Api-Key: <key>` unless noted.
+### Configuration
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DELIVERY_MAX_ATTEMPTS` | `6` | Attempts before a delivery is marked `FAILED` |
+| `DELIVERY_TIMEOUT_MS` | `10000` | Per-request timeout when calling subscribers |
+| `ALLOW_PRIVATE_ENDPOINTS` | `false` | Dev only: allow localhost / private targets |
+| `JWT_SECRET`, `JWT_EXPIRES_IN` | — / `1h` | User session tokens |
+| `DATABASE_URL`, `REDIS_HOST`, `REDIS_PORT` | see `.env.example` | Infrastructure |
+
+## 📡 API reference
+
+All routes are under `/api/v1` and accept either `Authorization: Bearer <jwt>` or `X-Api-Key: <key>` unless noted. Full interactive docs live at **`/docs`**.
 
 | Method | Route | Description |
 | --- | --- | --- |
@@ -95,28 +166,39 @@ All routes are under `/api/v1` and accept either `Authorization: Bearer <jwt>` o
 | GET | `/deliveries/:id` | Delivery with full attempt log |
 | POST | `/deliveries/:id/replay` | Retry a failed delivery |
 
-### Webhook request format
+### What your subscribers receive
 
 ```http
 POST /your/webhook HTTP/1.1
 Content-Type: application/json
-Hookline-Signature: t=1733040000,v1=5f2b…
+Hookline-Signature: t=1755590400,v1=5f2b…
 Hookline-Event-Id: 3f0c…
 Hookline-Delivery-Id: 9a1e…
 Hookline-Attempt: 1
 
-{"id":"3f0c…","type":"order.created","createdAt":"2026-12-01T08:00:00.000Z","data":{"orderId":42}}
+{"id":"3f0c…","type":"order.created","createdAt":"2026-08-19T08:00:00.000Z","data":{"orderId":42}}
 ```
 
-See [`examples/receiver.js`](examples/receiver.js) for a dependency-free verifier.
+### Verifying a signature (Node, zero dependencies)
 
-## Design notes
+```js
+const [t, v1] = header.split(',').map((p) => p.split('=')[1]);
+const expected = crypto.createHmac('sha256', SECRET).update(`${t}.${rawBody}`).digest();
+const valid =
+  Math.abs(Date.now() / 1000 - Number(t)) <= 300 &&
+  crypto.timingSafeEqual(expected, Buffer.from(v1, 'hex'));
+```
 
-- **Database first, queue second.** Events and deliveries are committed before jobs are enqueued, and the worker treats Postgres as the source of truth (it skips deliveries that are no longer `PENDING`), so a duplicate or replayed job can't double-deliver a settled webhook.
-- **Retries are explicit jobs, not BullMQ's built-in retry.** Each attempt gets its own deterministic job id (`<deliveryId>-<n>`), which keeps `nextAttemptAt` visible in the database and makes scheduling idempotent.
+Always verify against the **raw** request body. See [`examples/receiver.js`](examples/receiver.js) for a complete, runnable receiver.
+
+## 🧠 Design decisions
+
+- **Database first, queue second.** Events and deliveries are committed before jobs are enqueued, and the worker treats Postgres as the source of truth (it skips deliveries that are no longer `PENDING`), so a duplicate or replayed job can never double-deliver a settled webhook.
+- **Retries are explicit jobs, not BullMQ's built-in retry.** Each attempt gets a deterministic job id (`<deliveryId>-<n>`), which keeps `nextAttemptAt` visible in the database and makes scheduling idempotent.
+- **DNS is checked at send time, on every attempt.** A hostname that looks public can resolve (or later re-resolve) to an internal address, so the worker validates the resolved IPs right before each request instead of trusting the URL.
 - **Secrets never leave the API after creation.** Endpoint secrets are returned only on create or rotate; API keys are stored only as hashes.
 
-## Testing
+## 🧪 Testing
 
 ```bash
 npm test            # unit tests: signing, backoff, SSRF guard, event matching, worker logic
@@ -124,8 +206,12 @@ npm run test:e2e    # full flow against real Postgres + Redis (requires docker c
 npm run lint
 ```
 
-CI runs lint, a format check, the build, unit tests with coverage, migrations, and the end-to-end suite against Postgres and Redis service containers.
+**46 unit tests** plus an end-to-end suite that publishes real events through Postgres, Redis and a live HTTP receiver. CI runs lint, a format check, the build, unit tests with coverage, migrations, and the e2e suite against Postgres and Redis service containers on every push.
 
-## License
+## 🛠 Tech stack
 
-MIT
+**NestJS** · **TypeScript** · **PostgreSQL** + **Prisma** · **Redis** + **BullMQ** · **Jest** + **Supertest** · **Docker** · **GitHub Actions**
+
+## 📄 License
+
+[MIT](LICENSE)
