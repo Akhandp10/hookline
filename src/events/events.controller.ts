@@ -1,4 +1,10 @@
-import { ApiBearerAuth, ApiHeader, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiConflictResponse,
+  ApiHeader,
+  ApiSecurity,
+  ApiTags,
+} from '@nestjs/swagger';
 import {
   BadRequestException,
   Body,
@@ -33,6 +39,9 @@ export class EventsController {
     name: 'Idempotency-Key',
     required: false,
     description: 'Repeat requests with the same key return the original event',
+  })
+  @ApiConflictResponse({
+    description: 'The Idempotency-Key was already used with a different tenantId',
   })
   async publish(
     @CurrentUser() user: AuthUser,

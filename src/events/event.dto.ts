@@ -1,4 +1,4 @@
-import { IsObject, IsString, Length, Matches } from 'class-validator';
+import { IsObject, IsOptional, IsString, Length, Matches } from 'class-validator';
 
 export class CreateEventDto {
   @IsString()
@@ -8,4 +8,10 @@ export class CreateEventDto {
 
   @IsObject()
   payload: Record<string, unknown>;
+
+  /** Deliver only to endpoints with this tenantId. Omit to deliver only to endpoints without one. */
+  @IsOptional()
+  @IsString()
+  @Length(1, 100)
+  tenantId?: string;
 }

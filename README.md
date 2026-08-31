@@ -40,6 +40,7 @@ Sending a webhook looks like one `fetch()` call. Sending it **reliably** is a wh
 - 🔁 **Smart retries** — retries on network errors, timeouts, `408`, `429` and `5xx`; other `4xx` are treated as permanent. Max attempts and timeout are configurable.
 - ✍️ **Signed payloads** — `Hookline-Signature: t=<unix>,v1=<hmac-sha256>` over `"<t>.<body>"`, with secret rotation per endpoint.
 - 🎯 **Event filtering** — endpoints subscribe to exact types (`order.created`), prefixes (`order.*`) or everything.
+- 🏢 **Tenant isolation** — an optional `tenantId` keeps each of your customers' events on their own endpoints.
 - ♻️ **Idempotent publishing** — duplicate requests return the original event with `Idempotent-Replayed: true`.
 - ⚡ **Concurrent worker** — BullMQ worker processes 20 deliveries in parallel with deterministic job ids.
 
@@ -137,6 +138,27 @@ curl -s localhost:3000/api/v1/events -H "x-api-key: $KEY" -H 'content-type: appl
 
 The receiver prints `received order.created (…), attempt 1`. Stop it and publish again to watch the retries in the delivery log.
 
+### Tenant isolation (optional)
+
+If you send webhooks on behalf of many customers, give each one a `tenantId` (1–100 characters, matched exactly):
+
+```bash
+curl -s localhost:3000/api/v1/endpoints -H "x-api-key: $KEY" -H 'content-type: application/json' \
+  -d '{"url":"https://customer-a.example/hook","tenantId":"customer-a"}'
+
+curl -s localhost:3000/api/v1/events -H "x-api-key: $KEY" -H 'content-type: application/json' \
+  -d '{"type":"order.created","payload":{"orderId":42},"tenantId":"customer-a"}'
+```
+
+| Event published | Delivered to |
+| --- | --- |
+| with `tenantId` | only your endpoints with the same `tenantId` |
+| without `tenantId` | only your endpoints without one |
+
+An endpoint's tenant is fixed at creation. Reusing an `Idempotency-Key` with a different `tenantId` returns `409`.
+
+`tenantId` controls where events are delivered. It is not a login: your API key can still read the endpoints and events of all your tenants, so do not give it to your customers.
+
 ### Configuration
 
 | Variable | Default | Description |
@@ -156,12 +178,12 @@ All routes are under `/api/v1` and accept either `Authorization: Bearer <jwt>` o
 | POST | `/auth/register`, `/auth/login` | Get a JWT (no auth) |
 | GET | `/auth/me` | Current user (JWT) |
 | POST / GET / DELETE | `/api-keys`, `/api-keys/:id` | Create, list, revoke API keys (JWT only) |
-| POST / GET | `/endpoints` | Create (returns secret) / list endpoints |
+| POST / GET | `/endpoints` | Create (returns secret, optional `tenantId`) / list endpoints |
 | GET / PATCH / DELETE | `/endpoints/:id` | Read, update, delete an endpoint |
 | POST | `/endpoints/:id/rotate-secret` | Issue a new signing secret |
 | GET | `/endpoints/:id/deliveries?status=&cursor=&limit=` | Delivery history |
 | GET | `/endpoints/:id/stats?hours=24` | Success rate and latency percentiles |
-| POST | `/events` | Publish an event (supports `Idempotency-Key`) |
+| POST | `/events` | Publish an event (supports `Idempotency-Key`, optional `tenantId`) |
 | GET | `/events`, `/events/:id` | Events, with deliveries and attempts |
 | GET | `/deliveries/:id` | Delivery with full attempt log |
 | POST | `/deliveries/:id/replay` | Retry a failed delivery |
@@ -196,17 +218,18 @@ Always verify against the **raw** request body. See [`examples/receiver.js`](exa
 - **Database first, queue second.** Events and deliveries are committed before jobs are enqueued, and the worker treats Postgres as the source of truth (it skips deliveries that are no longer `PENDING`), so a duplicate or replayed job can never double-deliver a settled webhook.
 - **Retries are explicit jobs, not BullMQ's built-in retry.** Each attempt gets a deterministic job id (`<deliveryId>-<n>`), which keeps `nextAttemptAt` visible in the database and makes scheduling idempotent.
 - **DNS is checked at send time, on every attempt.** A hostname that looks public can resolve (or later re-resolve) to an internal address, so the worker validates the resolved IPs right before each request instead of trusting the URL.
+- **No tenant is its own group, not a wildcard.** An event without a `tenantId` never reaches an endpoint that has one, so forgetting the field cannot leak one customer's data to another.
 - **Secrets never leave the API after creation.** Endpoint secrets are returned only on create or rotate; API keys are stored only as hashes.
 
 ## 🧪 Testing
 
 ```bash
 npm test            # unit tests: signing, backoff, SSRF guard, event matching, worker logic
-npm run test:e2e    # full flow against real Postgres + Redis (requires docker compose up)
+npm run test:e2e    # full flow and tenant isolation against real Postgres + Redis (requires docker compose up)
 npm run lint
 ```
 
-**46 unit tests** plus an end-to-end suite that publishes real events through Postgres, Redis and a live HTTP receiver. CI runs lint, a format check, the build, unit tests with coverage, migrations, and the e2e suite against Postgres and Redis service containers on every push.
+**46 unit tests** plus **21 end-to-end tests** that publish real events through Postgres, Redis and a live HTTP receiver, and prove that one tenant's events never reach another. CI runs lint, a format check, the build, unit tests with coverage, migrations, and the e2e suite against Postgres and Redis service containers on every push.
 
 ## 🛠 Tech stack
 

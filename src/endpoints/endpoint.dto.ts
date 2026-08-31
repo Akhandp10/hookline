@@ -24,6 +24,12 @@ export class CreateEndpointDto {
   @ArrayMaxSize(50)
   @Matches(/^[a-z0-9_.]+(\.\*)?$|^\*$/, { each: true, message: 'invalid event type pattern' })
   eventTypes?: string[];
+
+  /** Receive only events published with this tenantId. Omit to receive only events without one. Cannot be changed later. */
+  @IsOptional()
+  @IsString()
+  @Length(1, 100)
+  tenantId?: string;
 }
 
 export class UpdateEndpointDto {

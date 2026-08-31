@@ -38,6 +38,8 @@ model Endpoint {
   user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   url         String
   description String?
+  /// Set at creation and never changed. Null = no tenant
+  tenantId    String?
   /// Secret used to sign payloads (HMAC-SHA256)
   secret      String
   /// Empty list = subscribe to all event types
@@ -47,13 +49,15 @@ model Endpoint {
   updatedAt   DateTime   @updatedAt
   deliveries  Delivery[]
 
-  @@index([userId])
+  @@index([userId, tenantId])
 }
 
 model Event {
   id             String     @id @default(uuid())
   userId         String
   user           User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Delivered only to endpoints with the same tenant. Null = only endpoints without one
+  tenantId       String?
   type           String
   payload        Json
   /// Client-supplied key; repeated publishes with the same key return the original event

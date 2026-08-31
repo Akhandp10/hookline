@@ -1,5 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { DELIVERY_QUEUE, DeliveryJob } from '../deliveries/delivery.queue';
@@ -20,13 +20,16 @@ export class EventsService {
 
   /** Returns `{ event, replayed }`; `replayed` is true when the idempotency key was seen before. */
   async publish(userId: string, dto: CreateEventDto, idempotencyKey?: string) {
+    // Must be null, not undefined: Prisma ignores undefined filters, which would match every tenant
+    const tenantId = dto.tenantId ?? null;
+
     if (idempotencyKey) {
-      const existing = await this.findByIdempotencyKey(userId, idempotencyKey);
+      const existing = await this.findReplay(userId, tenantId, idempotencyKey);
       if (existing) return { event: existing, replayed: true };
     }
 
     const endpoints = await this.prisma.endpoint.findMany({
-      where: { userId, active: true },
+      where: { userId, tenantId, active: true },
       select: { id: true, eventTypes: true },
     });
     const targets = endpoints.filter((e) => matchesEventType(e.eventTypes, dto.type));
@@ -38,6 +41,7 @@ export class EventsService {
         const created = await tx.event.create({
           data: {
             userId,
+            tenantId,
             type: dto.type,
             payload: dto.payload as Prisma.InputJsonValue,
             idempotencyKey,
@@ -59,7 +63,7 @@ export class EventsService {
         err.code === 'P2002'
       ) {
         return {
-          event: (await this.findByIdempotencyKey(userId, idempotencyKey))!,
+          event: (await this.findReplay(userId, tenantId, idempotencyKey))!,
           replayed: true,
         };
       }
@@ -76,11 +80,16 @@ export class EventsService {
     return { event, replayed: false };
   }
 
-  private findByIdempotencyKey(userId: string, idempotencyKey: string) {
-    return this.prisma.event.findUnique({
+  /** The event already published with this key, or null. Never returns another tenant's event. */
+  private async findReplay(userId: string, tenantId: string | null, idempotencyKey: string) {
+    const event = await this.prisma.event.findUnique({
       where: { userId_idempotencyKey: { userId, idempotencyKey } },
       include: DELIVERY_SUMMARY,
     });
+    if (event && event.tenantId !== tenantId) {
+      throw new ConflictException('Idempotency-Key was already used with a different tenantId');
+    }
+    return event;
   }
 
   list(userId: string, limit = 50) {
